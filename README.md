@@ -1,111 +1,54 @@
 # 📂 Organisateur automatique de fichiers
 
-> Projet 16 / 30 — **30 jours, 30 projets**
+> Projet 16 / 30 — **30 jours, 30 projets** — version 2.1.0
 
-Application web qui analyse un dossier de votre système et organise automatiquement les fichiers en sous-dossiers par catégorie et par extension, directement depuis le navigateur.
+Application web qui range les fichiers d'un dossier local, directement depuis le navigateur. Vous voyez le plan avant tout déplacement, et chaque rangement peut être annulé.
 
-## ✨ Fonctionnalités
+## Fonctionnalités
 
-- **Analyse réelle** — Scanne les fichiers d'un dossier local via la File System Access API
-- **Organisation automatique** — Crée des sous-dossiers par catégorie puis par extension :
-  ```
-  Dossier/
-  ├── Documents/
-  │   ├── pdf/
-  │   ├── docx/
-  │   └── xml/
-  ├── Images/
-  │   ├── jpg/
-  │   └── png/
-  ├── Vidéos/
-  │   └── mp4/
-  ├── Musique/
-  ├── Archives/
-  ├── Exécutables/
-  ├── Code/
-  └── Autres/
-  ```
-- **Arborescence prévisuelle** — Affiche la destination exacte de chaque fichier avant l'organisation
-- **Gestion des conflits** — Renommage automatique si un fichier du même nom existe déjà (`fichier (1).pdf`)
-- **Sous-dossiers par date** — Option pour créer `catégorie/extension/2024/janvier/`
-- **Mode simulation** — Prévisualise l'organisation sans déplacer aucun fichier
-- **Historique complet** — Toutes les opérations sont enregistrées
-- **Règles personnalisables** — Activer/désactiver le tri par type, par date, le renommage, la gestion des doublons
+- **Plan avant action** : les fichiers sont présentés par dossier de destination, et chacun peut être décoché
+- **Annulation** : les fichiers reviennent à leur place, et les dossiers créés par l'application sont retirés s'ils sont vides
+- **Historique conservé** : les 50 derniers rangements restent disponibles après rechargement
+- **Règles personnelles** : selon le nom, l'extension ou la taille, avec `{année}` et `{mois}` dans le dossier cible
+- **Catégories modifiables** : les extensions de chaque catégorie sont éditables
+- **Doublons** (option) : les copies au contenu identique vont dans `Doublons/`, rien n'est supprimé
+- **Sous-dossiers** : cochez ceux à ranger aussi (aucun par défaut, jusqu'à 5 niveaux)
+- **Glisser-déposer** d'un dossier sur la page
+- **Surveillance** : les nouveaux fichiers sont ajoutés au plan et signalés, sans être déplacés
+- **Mois triables** : `{mois}` et le tri par date donnent `06-juin`
+- **Aucun écrasement** : en cas de nom déjà pris, le fichier est renommé (`fichier (1).pdf`) ou laissé en place
 
----
+## Utilisation
 
-## 📁 Structure du projet
+Navigateur requis : **Google Chrome ou Microsoft Edge**.
+
+1. Ouvrir `index.html`, ou passer par un serveur local (WAMP)
+2. Cliquer sur **Choisir un dossier**
+3. Vérifier le plan et décocher ce qui doit rester
+4. Cliquer sur **Ranger**
+
+Après un rechargement, **Reprendre** redemande l'accès au dernier dossier.
+
+## Limites
+
+- Les dossiers de destination (catégories, `Autres`, `Doublons`, dossiers des règles) ne sont pas parcourus
+- Un sous-dossier vidé par un rangement est conservé
+- Les fichiers temporaires (`.crdownload`, `.part`, `.partial`, `.tmp`, `.download`, `.crswap`, `~$…`) sont toujours ignorés
+- La surveillance vérifie le dossier toutes les 10 secondes, s'arrête à la fermeture de l'onglet et peut être ralentie par le navigateur en arrière-plan
+- Les anciens dossiers de mois sans numéro (`juin`) ne sont pas réutilisés
+- Si l'onglet est fermé brutalement pendant un rangement, les derniers déplacements (environ une demi-seconde) peuvent manquer à l'historique
+- Les déplacements se font par copie puis suppression : la date de modification change, même après une annulation
+- Un fichier modifié après son rangement n'est pas remis en place par l'annulation
+- L'historique est lié à ce navigateur. L'effacer, ou effacer les données du site, retire la possibilité d'annuler
+- Les extensions des catégories sont modifiables, mais on ne peut ni ajouter ni renommer une catégorie (utiliser une règle)
+
+## Structure
 
 ```
-16_Organisateur_automatique_de_fichiers/
-├── index.html   — Interface complète (6 pages)
-├── styles.css   — Design moderne (sidebar, cards, toggles)
-├── app.js       — Logique d'organisation (File System Access API)
-└── README.md
+index.html   — interface
+styles.css   — apparence
+core.js      — logique des fichiers (plan, déplacement, annulation, doublons, stockage)
+app.js       — interactions
 ```
 
----
-
-## 🚀 Installation & Utilisation
-
-### Prérequis
-
-> **Navigateur requis : Google Chrome ou Microsoft Edge**
-> Firefox ne supporte pas la File System Access API avec accès en écriture.
-
-### Lancement
-
-1. Ouvrir `index.html` dans Chrome ou Edge*(ou via un serveur local, ex: WAMP à `http://localhost/PROJETS/...`)*
-2. Cliquer sur **Analyser un dossier** pour choisir un dossier sur votre machine
-3. Vérifier la liste des fichiers détectés et leur destination dans la page **Analyse**
-4. Cliquer sur **Lancer l'organisation** — le navigateur demande la confirmation d'accès en écriture
-
-### Options
-
-| Option                       | Description                                    |
-| ---------------------------- | ---------------------------------------------- |
-| Trier par type de fichier    | Active la création de dossiers par catégorie |
-| Déplacer par date           | Ajoute des sous-dossiers `année/mois`       |
-| Renommer intelligemment      | Évite les conflits de nom automatiquement     |
-| Gérer les doublons          | Détecte et gère les fichiers en double       |
-| Ignorer les fichiers cachés | Ignore les fichiers commençant par `.`      |
-| Mode simulation              | Analyse sans déplacer aucun fichier           |
-
----
-
-## 🗂️ Catégories & extensions reconnues
-
-| Catégorie        | Extensions                                                           |
-| ----------------- | -------------------------------------------------------------------- |
-| 📄 Documents      | pdf, doc, docx, xls, xlsx, ppt, pptx, txt, csv, json, xml, md, log… |
-| 🖼️ Images       | jpg, jpeg, png, gif, bmp, svg, webp, ico, tiff, raw, heic…          |
-| 🎬 Vidéos        | mp4, mkv, avi, mov, wmv, flv, webm, m4v…                            |
-| 🎵 Musique        | mp3, wav, flac, aac, ogg, wma, m4a, opus…                           |
-| 🗜️ Archives     | zip, rar, 7z, tar, gz, bz2, xz, iso                                  |
-| ⚙️ Exécutables | exe, msi, dmg, bat, sh, cmd, ps1…                                   |
-| 💻 Code           | js, ts, html, css, php, py, java, c, cpp, go, rb…                   |
-| 📦 Autres         | Tout ce qui ne correspond à aucune catégorie                       |
-
----
-
-## 🔒 Sécurité & confidentialité
-
-- Aucune donnée n'est envoyée sur un serveur — tout se passe **localement dans le navigateur**
-- Le navigateur demande une confirmation explicite avant tout accès en écriture au système de fichiers
-- Les fichiers sont copiés puis l'original est supprimé (pas de perte si la copie échoue)
-
----
-
-## 🛠️ Technologies utilisées
-
-- **HTML5 / CSS3 / JavaScript** — Vanilla, aucune dépendance
-- **File System Access API** — Accès natif au système de fichiers local
-- **Web Audio API** — Son de notification à la fin de l'organisation
-- **Google Fonts** — Police Inter
-
----
-
-## 📅 Projet
-
-**30 jours, 30 projets** — Un projet web complet par jour pendant 30 jours.
-Projet n°16 — Mai 2026
+Tout se passe localement : aucun fichier n'est envoyé à un serveur. Les polices sont chargées depuis Google Fonts.

@@ -4,465 +4,115 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Organisateur automatique de fichiers</title>
-  <link rel="stylesheet" href="styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-
-  <!-- SIDEBAR -->
-  <aside class="sidebar">
-    <div class="sidebar-brand">
-      <div class="brand-icon">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><polyline points="3 7 12 13 21 7"/></svg>
-      </div>
-      <div class="brand-text">
-        <span class="brand-title">Organisateur automatique</span>
-        <span class="brand-sub">de fichiers</span>
-      </div>
-    </div>
-
-    <nav class="sidebar-nav">
-      <a href="#" class="nav-item active" data-page="dashboard">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        Tableau de bord
-      </a>
-      <a href="#" class="nav-item" data-page="analyse">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        Analyse
-      </a>
-      <a href="#" class="nav-item" data-page="organisation">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-        Organisation
-      </a>
-      <a href="#" class="nav-item" data-page="historique">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        Historique
-      </a>
-      <a href="#" class="nav-item" data-page="parametres">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 0 0 4.93 19.07M19.07 4.93A10 10 0 0 1 4.93 19.07"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
-        Paramètres
-      </a>
-      <a href="#" class="nav-item" data-page="apropos">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        À propos
-      </a>
+  <header class="top">
+    <p class="brand">Organisateur de fichiers</p>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" class="tab" data-page="ranger" aria-current="page">Ranger</button>
+      <button type="button" class="tab" data-page="regles">Règles</button>
+      <button type="button" class="tab" data-page="historique">Historique</button>
     </nav>
+  </header>
 
-    <div class="sidebar-assistant">
-      <div class="assistant-avatar">
-        <div class="assistant-bot">🤖</div>
-        <span class="assistant-dot"></span>
-      </div>
-      <div class="assistant-info">
-        <span class="assistant-name">Assistant actif</span>
-        <span class="assistant-desc">Je trie et organise vos fichiers automatiquement.</span>
-      </div>
-    </div>
-  </aside>
-
-  <!-- MAIN CONTENT -->
-  <main class="main-content">
-
-    <!-- PAGE: TABLEAU DE BORD -->
-    <section class="page active" id="page-dashboard">
-
-      <!-- HEADER -->
-      <div class="page-header">
-        <div class="header-left">
-          <h1>Bonjour ! 👋</h1>
-          <p>Laissez l'IA organiser vos fichiers automatiquement et efficacement.</p>
+  <main class="sheet">
+    <section class="page" id="page-ranger">
+      <div id="welcome" class="welcome">
+        <h1>Un dossier en vrac&nbsp;? Voyez le plan avant de ranger.</h1>
+        <p>Choisissez un dossier. Rien n'est déplacé tant que vous n'avez pas validé, et chaque rangement peut être annulé.</p>
+        <div class="row">
+          <button type="button" class="btn primary" id="btn-pick">Choisir un dossier</button>
+          <button type="button" class="btn" id="btn-resume" hidden></button>
         </div>
-        <div class="header-actions">
-          <div class="status-badge">
-            <span class="status-dot green"></span>
-            Tout est à jour
+        <p>Vous pouvez aussi glisser un dossier sur cette page.</p>
+        <p class="note" id="unsupported" hidden>Ce navigateur ne permet pas de modifier un dossier local. Ouvrez la page dans Chrome ou Edge.</p>
+      </div>
+
+      <div id="plan" hidden>
+        <div class="plan-head">
+          <div>
+            <h1 id="plan-title"></h1>
+            <p id="plan-summary"></p>
           </div>
-          <button class="btn btn-outline" id="btn-analyse">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            Analyser un dossier
-          </button>
-          <button class="btn btn-primary" id="btn-lancer">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            Lancer l'organisation
-          </button>
+          <button type="button" class="btn" id="btn-other">Changer de dossier</button>
+        </div>
+        <div class="row watch">
+          <button type="button" class="btn" id="btn-watch" aria-pressed="false">Surveiller ce dossier</button>
+          <p id="watch-status" role="status"></p>
+        </div>
+        <fieldset id="subfolders" class="subfolders">
+          <legend>Sous-dossiers</legend>
+          <div id="subfolders-list" class="row"></div>
+          <p id="subfolders-help"></p>
+        </fieldset>
+        <div id="plan-folders" class="folders"></div>
+        <div class="actionbar">
+          <p id="plan-count" role="status"></p>
+          <button type="button" class="btn primary" id="btn-run">Ranger</button>
         </div>
       </div>
 
-      <!-- STATS -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-icon blue">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value" id="stat-fichiers">0</span>
-            <span class="stat-label">Fichiers analysés</span>
-            <span class="stat-delta" id="delta-fichiers">+0 aujourd'hui</span>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon green">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value" id="stat-dossiers">0</span>
-            <span class="stat-label">Dossiers créés</span>
-            <span class="stat-delta" id="delta-dossiers">+0 aujourd'hui</span>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon orange">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value" id="stat-espace">0 Mo</span>
-            <span class="stat-label">Espace libéré</span>
-            <span class="stat-delta" id="delta-espace">+0 aujourd'hui</span>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon purple">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          </div>
-          <div class="stat-info">
-            <span class="stat-value" id="stat-temps">00:00:00</span>
-            <span class="stat-label">Temps économisé</span>
-            <span class="stat-delta">aujourd'hui</span>
-          </div>
-        </div>
+      <div id="progress" class="progress" hidden>
+        <p id="progress-label" role="status"></p>
+        <progress id="progress-bar" max="1" value="0"></progress>
       </div>
 
-      <div class="dashboard-body">
-        <div class="dashboard-main">
-
-          <!-- ORGANISATION EN COURS -->
-          <div class="card" id="card-organisation">
-            <div class="card-header">
-              <h2>Organisation en cours</h2>
-            </div>
-            <div class="card-body">
-              <div class="steps">
-                <div class="step completed" id="step-1">
-                  <div class="step-circle">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
-                  </div>
-                  <span>Analyse</span>
-                </div>
-                <div class="step-line" id="line-1"></div>
-                <div class="step completed" id="step-2">
-                  <div class="step-circle">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
-                  </div>
-                  <span>Classification</span>
-                </div>
-                <div class="step-line" id="line-2"></div>
-                <div class="step active" id="step-3">
-                  <div class="step-circle"><span>3</span></div>
-                  <span>Organisation</span>
-                </div>
-                <div class="step-line" id="line-3"></div>
-                <div class="step" id="step-4">
-                  <div class="step-circle"><span>4</span></div>
-                  <span>Terminé</span>
-                </div>
-              </div>
-
-              <div class="progress-section">
-                <p class="progress-label" id="progress-label">Sélectionnez un dossier pour commencer...</p>
-                <div class="progress-bar-container">
-                  <div class="progress-bar" id="progress-bar" style="width: 0%"></div>
-                </div>
-                <span class="progress-pct" id="progress-pct">0%</span>
-              </div>
-
-              <div class="progress-meta">
-                <div class="meta-item">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                  <span>Déplacement en cours : </span>
-                  <strong id="current-file">—</strong>
-                </div>
-                <div class="meta-item">
-                  <span>Fichiers restants : </span>
-                  <strong id="files-remaining">0</strong>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- APERCU -->
-          <div class="card">
-            <div class="card-header">
-              <h2>Aperçu de l'organisation</h2>
-            </div>
-            <div class="card-body">
-              <div class="categories-grid" id="categories-grid">
-                <div class="category-card" data-cat="documents">
-                  <div class="cat-icon blue">📄</div>
-                  <strong>Documents</strong>
-                  <span id="cat-docs-count">0 fichiers</span>
-                  <span id="cat-docs-size" class="cat-size">0 Mo</span>
-                </div>
-                <div class="category-card" data-cat="images">
-                  <div class="cat-icon green">🖼️</div>
-                  <strong>Images</strong>
-                  <span id="cat-imgs-count">0 fichiers</span>
-                  <span id="cat-imgs-size" class="cat-size">0 Mo</span>
-                </div>
-                <div class="category-card" data-cat="videos">
-                  <div class="cat-icon orange">🎬</div>
-                  <strong>Vidéos</strong>
-                  <span id="cat-vids-count">0 fichiers</span>
-                  <span id="cat-vids-size" class="cat-size">0 Mo</span>
-                </div>
-                <div class="category-card" data-cat="musique">
-                  <div class="cat-icon purple">🎵</div>
-                  <strong>Musique</strong>
-                  <span id="cat-mus-count">0 fichiers</span>
-                  <span id="cat-mus-size" class="cat-size">0 Mo</span>
-                </div>
-                <div class="category-card" data-cat="autres">
-                  <div class="cat-icon gray">📦</div>
-                  <strong>Autres</strong>
-                  <span id="cat-oth-count">0 fichiers</span>
-                  <span id="cat-oth-size" class="cat-size">0 Mo</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <div class="dashboard-side">
-
-          <!-- DERNIÈRES ACTIONS -->
-          <div class="card">
-            <div class="card-header">
-              <h2>Dernières actions</h2>
-            </div>
-            <div class="card-body">
-              <ul class="actions-list" id="actions-list">
-                <li class="action-empty">Aucune action pour l'instant.</li>
-              </ul>
-              <a href="#" class="link-more" data-page="historique">Voir tout l'historique →</a>
-            </div>
-          </div>
-
-          <!-- RÈGLES ACTIVES -->
-          <div class="card">
-            <div class="card-header">
-              <h2>Règles d'organisation actives</h2>
-            </div>
-            <div class="card-body">
-              <ul class="rules-list">
-                <li class="rule-item">
-                  <div class="rule-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
-                    <span>Trier par type de fichier</span>
-                  </div>
-                  <label class="toggle">
-                    <input type="checkbox" id="rule-type" checked />
-                    <span class="slider"></span>
-                  </label>
-                </li>
-                <li class="rule-item">
-                  <div class="rule-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    <span>Déplacer par date</span>
-                  </div>
-                  <label class="toggle">
-                    <input type="checkbox" id="rule-date" checked />
-                    <span class="slider"></span>
-                  </label>
-                </li>
-                <li class="rule-item">
-                  <div class="rule-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-                    <span>Renommer intelligemment</span>
-                  </div>
-                  <label class="toggle">
-                    <input type="checkbox" id="rule-rename" checked />
-                    <span class="slider"></span>
-                  </label>
-                </li>
-                <li class="rule-item">
-                  <div class="rule-left">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/></svg>
-                    <span>Gérer les doublons</span>
-                  </div>
-                  <label class="toggle">
-                    <input type="checkbox" id="rule-doublons" checked />
-                    <span class="slider"></span>
-                  </label>
-                </li>
-              </ul>
-              <button class="btn btn-outline btn-full" id="btn-gerer-regles">
-                ⚙️ Gérer les règles
-              </button>
-            </div>
-          </div>
-
-        </div>
+      <div id="result" class="result" hidden>
+        <h2 id="result-title"></h2>
+        <ul id="result-details"></ul>
+        <button type="button" class="btn" id="btn-undo-last">Annuler ce rangement</button>
       </div>
     </section>
 
-    <!-- PAGE: ANALYSE -->
-    <section class="page" id="page-analyse">
-      <div class="page-header">
-        <div class="header-left">
-          <h1>Analyse</h1>
-          <p>Analysez le contenu d'un dossier avant de l'organiser.</p>
-        </div>
+    <section class="page" id="page-regles" hidden>
+      <h1>Règles</h1>
+
+      <h2>Comportement</h2>
+      <div class="options">
+        <label><input type="checkbox" data-setting="byType" /> <span><b>Dossiers par catégorie</b> Sinon, un dossier par extension.</span></label>
+        <label><input type="checkbox" data-setting="byDate" /> <span><b>Sous-dossiers par date</b> Année puis mois de modification, par exemple 2026/06-juin.</span></label>
+        <label><input type="checkbox" data-setting="rename" /> <span><b>Renommer en cas de conflit</b> Sinon, le fichier reste à sa place. Rien n'est écrasé.</span></label>
+        <label><input type="checkbox" data-setting="duplicates" /> <span><b>Mettre les doublons à part</b> Les copies identiques vont dans Doublons/, sans suppression.</span></label>
+        <label><input type="checkbox" data-setting="ignoreHidden" /> <span><b>Ignorer les fichiers cachés</b> Ceux dont le nom commence par un point.</span></label>
+        <label><input type="checkbox" data-setting="sound" /> <span><b>Son de fin</b></span></label>
       </div>
-      <div class="card">
-        <div class="card-body center-content">
-          <div class="drop-zone" id="drop-zone">
-            <div class="drop-icon">📂</div>
-            <h3>Glissez un dossier ici</h3>
-            <p>ou cliquez pour sélectionner un dossier</p>
-            <button class="btn btn-primary" id="btn-select-folder">Sélectionner un dossier</button>
-          </div>
-          <div class="analyse-result hidden" id="analyse-result">
-            <h3 id="analyse-folder-name"></h3>
-            <div class="analyse-stats" id="analyse-stats"></div>
-            <div class="file-list-container">
-              <h4>Fichiers détectés</h4>
-              <div class="file-list" id="file-list"></div>
-            </div>
-          </div>
-        </div>
-      </div>
+
+      <h2>Règles personnelles</h2>
+      <p>Elles passent avant les catégories. La première qui correspond l'emporte. Dans le dossier, vous pouvez écrire {année} et {mois}.</p>
+      <ol id="rules" class="rules"></ol>
+      <form id="rule-form" class="rule-form" novalidate>
+        <label>Le nom contient <input name="contains" placeholder="facture" /></label>
+        <label>Extensions <input name="ext" placeholder="pdf, docx" /></label>
+        <label>Taille minimale (Mo) <input name="minMo" type="number" min="0" step="any" /></label>
+        <label>Ranger dans <input name="folder" placeholder="Factures/{année}" /></label>
+        <button class="btn primary">Ajouter la règle</button>
+        <p class="error" id="rule-error" role="alert"></p>
+      </form>
+
+      <h2>Catégories</h2>
+      <p>Les extensions reconnues, séparées par des espaces. Tout le reste va dans Autres.</p>
+      <div id="categories" class="categories"></div>
+      <button type="button" class="btn" id="btn-reset-categories">Rétablir les catégories d'origine</button>
     </section>
 
-    <!-- PAGE: ORGANISATION -->
-    <section class="page" id="page-organisation">
-      <div class="page-header">
-        <div class="header-left">
-          <h1>Organisation</h1>
-          <p>Gérez et lancez l'organisation de vos fichiers.</p>
-        </div>
-        <div class="header-actions">
-          <button class="btn btn-primary" id="btn-org-start">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            Démarrer
-          </button>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-body">
-          <p class="hint-text">Accédez au tableau de bord pour sélectionner un dossier et lancer l'organisation.</p>
-          <div class="ext-map" id="ext-map"></div>
-        </div>
-      </div>
+    <section class="page" id="page-historique" hidden>
+      <h1>Historique</h1>
+      <p id="history-summary"></p>
+      <ol id="history" class="history"></ol>
+      <button type="button" class="btn" id="btn-clear">Effacer l'historique</button>
     </section>
-
-    <!-- PAGE: HISTORIQUE -->
-    <section class="page" id="page-historique">
-      <div class="page-header">
-        <div class="header-left">
-          <h1>Historique</h1>
-          <p>Toutes les opérations effectuées par l'organisateur.</p>
-        </div>
-        <div class="header-actions">
-          <button class="btn btn-outline" id="btn-clear-history">Effacer l'historique</button>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-body">
-          <table class="history-table">
-            <thead>
-              <tr><th>Action</th><th>Fichiers</th><th>Date</th><th>Statut</th></tr>
-            </thead>
-            <tbody id="history-table-body">
-              <tr><td colspan="4" class="empty-row">Aucun historique disponible.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- PAGE: PARAMÈTRES -->
-    <section class="page" id="page-parametres">
-      <div class="page-header">
-        <div class="header-left">
-          <h1>Paramètres</h1>
-          <p>Configurez les règles d'organisation selon vos besoins.</p>
-        </div>
-      </div>
-      <div class="settings-grid">
-        <div class="card">
-          <div class="card-header"><h2>Catégories de fichiers</h2></div>
-          <div class="card-body">
-            <div class="settings-list" id="settings-categories">
-              <!-- dynamically populated -->
-            </div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header"><h2>Options générales</h2></div>
-          <div class="card-body">
-            <div class="settings-option">
-              <div>
-                <strong>Créer des sous-dossiers par date</strong>
-                <p>Ex: Documents/2024/Janvier/</p>
-              </div>
-              <label class="toggle"><input type="checkbox" id="opt-date-sub" /><span class="slider"></span></label>
-            </div>
-            <div class="settings-option">
-              <div>
-                <strong>Ignorer les fichiers cachés</strong>
-                <p>Fichiers commençant par "."</p>
-              </div>
-              <label class="toggle"><input type="checkbox" id="opt-hidden" checked /><span class="slider"></span></label>
-            </div>
-            <div class="settings-option">
-              <div>
-                <strong>Mode simulation (aperçu seulement)</strong>
-                <p>Analyse sans déplacer les fichiers réels</p>
-              </div>
-              <label class="toggle"><input type="checkbox" id="opt-simulation" /><span class="slider"></span></label>
-            </div>
-            <div class="settings-option">
-              <div>
-                <strong>Notifications sonores</strong>
-                <p>Émet un son à la fin de l'organisation</p>
-              </div>
-              <label class="toggle"><input type="checkbox" id="opt-sound" checked /><span class="slider"></span></label>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- PAGE: À PROPOS -->
-    <section class="page" id="page-apropos">
-      <div class="page-header">
-        <div class="header-left">
-          <h1>À propos</h1>
-        </div>
-      </div>
-      <div class="card about-card">
-        <div class="about-logo">🤖</div>
-        <h2>Organisateur automatique de fichiers</h2>
-        <p class="about-version">Version 1.0.0 — Mai 2026</p>
-        <p class="about-desc">Un outil intelligent qui analyse, classe et organise automatiquement vos fichiers en sous-dossiers selon leur type, leur date ou vos règles personnalisées.</p>
-        <div class="about-features">
-          <div class="feature-item">✅ Tri par extension</div>
-          <div class="feature-item">✅ Organisation par date</div>
-          <div class="feature-item">✅ Détection des doublons</div>
-          <div class="feature-item">✅ Historique complet</div>
-          <div class="feature-item">✅ Règles personnalisables</div>
-          <div class="feature-item">✅ Mode simulation</div>
-        </div>
-        <p class="about-credit">Projet 16 / 30 — <strong>30 jours, 30 projets</strong></p>
-      </div>
-    </section>
-
   </main>
 
-  <!-- TOAST NOTIFICATION -->
-  <div class="toast" id="toast"></div>
+  <footer class="foot">
+    <p>Version 2.1.0. Tout se passe dans votre navigateur. Projet 16 sur 30.</p>
+  </footer>
 
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="core.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

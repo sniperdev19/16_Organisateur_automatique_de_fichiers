@@ -1,858 +1,629 @@
 ﻿/* ============================================================
-   ORGANISATEUR AUTOMATIQUE DE FICHIERS — app.js
-   Utilise la File System Access API (Chrome/Edge requis)
+   app.js — interface (la logique des fichiers est dans core.js)
    ============================================================ */
+const store = Core.createStore("organisateur-fichiers");
+const MAX_HISTORY = 50;
+const WATCH_DELAY = 10000;
 
-// ── CATÉGORIES & EXTENSIONS ──────────────────────────────────
-const CATEGORIES = {
-  Documents: {
-    icon: "📄",
-    color: "#3B82F6",
-    bg: "#EFF6FF",
-    extensions: [
-      "pdf",
-      "doc",
-      "docx",
-      "xls",
-      "xlsx",
-      "ppt",
-      "pptx",
-      "txt",
-      "csv",
-      "odt",
-      "ods",
-      "odp",
-      "rtf",
-      "md",
-      "json",
-      "xml",
-      "yaml",
-      "yml",
-      "log",
-    ],
-  },
-  Images: {
-    icon: "🖼️",
-    color: "#22C55E",
-    bg: "#F0FDF4",
-    extensions: [
-      "jpg",
-      "jpeg",
-      "png",
-      "gif",
-      "bmp",
-      "svg",
-      "webp",
-      "ico",
-      "tiff",
-      "tif",
-      "raw",
-      "heic",
-      "avif",
-    ],
-  },
-  Vidéos: {
-    icon: "🎬",
-    color: "#F97316",
-    bg: "#FFF7ED",
-    extensions: [
-      "mp4",
-      "mkv",
-      "avi",
-      "mov",
-      "wmv",
-      "flv",
-      "webm",
-      "m4v",
-      "mpeg",
-      "mpg",
-      "3gp",
-    ],
-  },
-  Musique: {
-    icon: "🎵",
-    color: "#A855F7",
-    bg: "#FAF5FF",
-    extensions: [
-      "mp3",
-      "wav",
-      "flac",
-      "aac",
-      "ogg",
-      "wma",
-      "m4a",
-      "opus",
-      "aiff",
-    ],
-  },
-  Archives: {
-    icon: "🗜️",
-    color: "#EF4444",
-    bg: "#FEF2F2",
-    extensions: ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso"],
-  },
-  Exécutables: {
-    icon: "⚙️",
-    color: "#6B7280",
-    bg: "#F3F4F6",
-    extensions: [
-      "exe",
-      "msi",
-      "dmg",
-      "pkg",
-      "deb",
-      "rpm",
-      "appimage",
-      "bat",
-      "sh",
-      "cmd",
-      "ps1",
-    ],
-  },
-  Code: {
-    icon: "💻",
-    color: "#0EA5E9",
-    bg: "#F0F9FF",
-    extensions: [
-      "js",
-      "ts",
-      "jsx",
-      "tsx",
-      "html",
-      "css",
-      "php",
-      "py",
-      "java",
-      "c",
-      "cpp",
-      "cs",
-      "go",
-      "rb",
-      "rs",
-      "swift",
-      "kt",
-      "vue",
-      "svelte",
-    ],
-  },
-  Autres: {
-    icon: "📦",
-    color: "#6B7280",
-    bg: "#F3F4F6",
-    extensions: [],
-  },
-};
-
-// ── ÉTAT APPLICATION ─────────────────────────────────────────
 const state = {
-  dirHandle: null,
+  settings: Core.defaultSettings(),
+  history: [], // journaux de rangement, du plus récent au plus ancien
+  dir: null,
+  lastDir: null,
   files: [],
-  history: [],
-  stats: {
-    totalAnalysed: 0,
-    totalFolders: 0,
-    totalBytes: 0,
-    totalSeconds: 0,
-    todayAnalysed: 0,
-    todayFolders: 0,
-    todayBytes: 0,
-  },
-  isRunning: false,
+  duplicates: null,
+  unchecked: new Set(), // chemins des fichiers à laisser en place
+  folders: [], // sous-dossiers de premier niveau
+  included: new Set(), // ceux que l'utilisateur a choisi de ranger aussi
+  watcher: null,
+  watchTimer: null,
+  busy: false,
+  lastRun: null,
 };
 
-// ── UTILITAIRES ──────────────────────────────────────────────
-function getCategory(ext) {
-  const e = (ext || "").toLowerCase();
-  for (const [cat, data] of Object.entries(CATEGORIES)) {
-    if (cat === "Autres") continue;
-    if (data.extensions.includes(e)) return cat;
-  }
-  return "Autres";
-}
+const $ = (id) => document.getElementById(id);
 
-function getIcon(cat) {
-  return CATEGORIES[cat]?.icon || "📦";
+function escapeHTML(value) {
+  return String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 }
 
 function formatSize(bytes) {
-  if (!bytes || bytes === 0) return "0 o";
-  if (bytes < 1024) return bytes + " o";
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
-  if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + " Mo";
-  return (bytes / 1024 ** 3).toFixed(2) + " Go";
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} Ko`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} Mo`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} Go`;
 }
 
-function formatTime(seconds) {
-  const h = String(Math.floor(seconds / 3600)).padStart(2, "0");
-  const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
-  const s = String(seconds % 60).padStart(2, "0");
-  return `${h}:${m}:${s}`;
+const plural = (n, word) => `${n.toLocaleString("fr-FR")} ${word}${n > 1 ? "s" : ""}`;
+
+const filed = (n) =>
+  `${n.toLocaleString("fr-FR")} ${n > 1 ? "fichiers rangés" : "fichier rangé"}`;
+
+let toastTimer;
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 5000);
 }
 
-function formatDate(date) {
-  const now = new Date();
-  const d = new Date(date);
-  const diff = (now - d) / 1000;
-  if (diff < 120) return "Il y a un instant";
-  if (diff < 3600) return `Il y a ${Math.floor(diff / 60)} min`;
-  if (d.toDateString() === now.toDateString())
-    return d.toLocaleTimeString("fr-FR", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  const yesterday = new Date(now - 86400000);
-  if (d.toDateString() === yesterday.toDateString()) return "Hier";
-  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" });
-}
-
-function showToast(msg, duration = 3500) {
-  const toast = document.getElementById("toast");
-  toast.textContent = msg;
-  toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), duration);
-}
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-function checkFSAPI() {
-  if (!window.showDirectoryPicker) {
-    showToast(
-      "⚠️ Votre navigateur ne supporte pas la File System Access API. Utilisez Chrome ou Edge.",
-    );
-    return false;
-  }
-  return true;
-}
-
-// ── NAVIGATION ────────────────────────────────────────────────
-function initNavigation() {
-  document.querySelectorAll(".nav-item, .link-more").forEach((link) => {
-    link.addEventListener("click", (e) => {
-      e.preventDefault();
-      const page = link.dataset.page;
-      if (page) navigateTo(page);
-    });
-  });
-}
-
-function navigateTo(page) {
-  document
-    .querySelectorAll(".nav-item")
-    .forEach((n) => n.classList.remove("active"));
-  const nav = document.querySelector(`.nav-item[data-page="${page}"]`);
-  if (nav) nav.classList.add("active");
-  document
-    .querySelectorAll(".page")
-    .forEach((p) => p.classList.remove("active"));
-  const section = document.getElementById(`page-${page}`);
-  if (section) section.classList.add("active");
-}
-
-// ── STATS UI ─────────────────────────────────────────────────
-function updateStatCards() {
-  animateNumber("stat-fichiers", state.stats.totalAnalysed);
-  animateNumber("stat-dossiers", state.stats.totalFolders);
-  document.getElementById("stat-espace").textContent = formatSize(
-    state.stats.totalBytes,
-  );
-  document.getElementById("stat-temps").textContent = formatTime(
-    state.stats.totalSeconds,
-  );
-  document.getElementById("delta-fichiers").textContent =
-    `+${state.stats.todayAnalysed} aujourd'hui`;
-  document.getElementById("delta-dossiers").textContent =
-    `+${state.stats.todayFolders} aujourd'hui`;
-  document.getElementById("delta-espace").textContent =
-    `+${formatSize(state.stats.todayBytes)} aujourd'hui`;
-}
-
-function animateNumber(id, target) {
-  const el = document.getElementById(id);
-  const start = parseInt(el.textContent.replace(/\D/g, "")) || 0;
-  if (start === target) return;
-  const step = Math.max(1, Math.ceil(Math.abs(target - start) / 20));
-  let current = start;
-  const iv = setInterval(() => {
-    current =
-      current < target
-        ? Math.min(current + step, target)
-        : Math.max(current - step, target);
-    el.textContent = current.toLocaleString("fr-FR");
-    if (current === target) clearInterval(iv);
-  }, 30);
-}
-
-function updateCategoryCards() {
-  const counts = {};
-  const sizes = {};
-  for (const cat of Object.keys(CATEGORIES)) {
-    counts[cat] = 0;
-    sizes[cat] = 0;
-  }
-  for (const f of state.files) {
-    counts[f.category] = (counts[f.category] || 0) + 1;
-    sizes[f.category] = (sizes[f.category] || 0) + (f.size || 0);
-  }
-  const map = {
-    Documents: "docs",
-    Images: "imgs",
-    Vidéos: "vids",
-    Musique: "mus",
-    Autres: "oth",
-  };
-  for (const [cat, key] of Object.entries(map)) {
-    const c = document.getElementById(`cat-${key}-count`);
-    const s = document.getElementById(`cat-${key}-size`);
-    if (c)
-      c.textContent = `${(counts[cat] || 0).toLocaleString("fr-FR")} fichier${counts[cat] > 1 ? "s" : ""}`;
-    if (s) s.textContent = formatSize(sizes[cat] || 0);
-  }
-}
-
-// ── SCAN DU DOSSIER ───────────────────────────────────────────
-async function scanDirectory(dirHandle) {
-  const files = [];
-  const ignoreHidden = document.getElementById("opt-hidden")?.checked ?? true;
-
-  for await (const [name, handle] of dirHandle.entries()) {
-    if (handle.kind !== "file") continue;
-    if (ignoreHidden && name.startsWith(".")) continue;
-
-    const file = await handle.getFile();
-    const parts = name.split(".");
-    const ext = parts.length > 1 ? parts[parts.length - 1].toLowerCase() : "";
-
-    files.push({
-      name,
-      handle,
-      file,
-      size: file.size,
-      ext,
-      category: getCategory(ext),
-      lastModified: file.lastModified,
-    });
-  }
-  return files;
-}
-
-// ── SÉLECTION & ANALYSE DU DOSSIER ───────────────────────────
-async function pickAndAnalyse() {
-  if (!checkFSAPI()) return;
+// Une seule opération sur les fichiers à la fois
+async function exclusive(task) {
+  if (state.busy) return toast("Une opération est déjà en cours.");
+  state.busy = true;
+  document.body.setAttribute("aria-busy", "true");
+  document.querySelectorAll("input, textarea, .btn").forEach((el) => (el.disabled = true));
   try {
-    const dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
-    state.dirHandle = dirHandle;
-
-    showToast("🔍 Analyse en cours...");
-    const files = await scanDirectory(dirHandle);
-
-    if (!files.length) {
-      showToast(
-        "ℹ️ Le dossier sélectionné ne contient aucun fichier à la racine.",
-      );
-      return;
-    }
-
-    state.files = files;
-
-    const totalSize = files.reduce((a, f) => a + (f.size || 0), 0);
-    state.stats.todayAnalysed = files.length;
-    state.stats.todayBytes = totalSize;
-    state.stats.totalAnalysed += files.length;
-    state.stats.totalBytes += totalSize;
-
-    updateStatCards();
-    updateCategoryCards();
-    renderAnalyseResult(dirHandle.name, files);
-    renderOrganisationExtMap();
-    navigateTo("analyse");
-    showToast(
-      `📂 ${files.length} fichier(s) trouvé(s) dans "${dirHandle.name}"`,
-    );
+    await task();
   } catch (err) {
     if (err.name !== "AbortError") {
       console.error(err);
-      showToast("❌ Impossible d'accéder au dossier : " + err.message);
+      toast(`L'opération a échoué : ${err.message}`);
     }
+  } finally {
+    state.busy = false;
+    document.body.removeAttribute("aria-busy");
+    document.querySelectorAll("input, textarea, .btn").forEach((el) => (el.disabled = false));
+    $("progress").hidden = true;
+    renderPlan();
+    renderHistory();
   }
 }
 
-// ── PAGE ANALYSE ──────────────────────────────────────────────
-function renderAnalyseResult(folderName, files) {
-  document.getElementById("analyse-result").classList.remove("hidden");
-  document.getElementById("drop-zone").classList.add("hidden");
-  document.getElementById("analyse-folder-name").textContent =
-    `📂 ${folderName}`;
-
-  const catCounts = {};
-  const totalSize = files.reduce((a, f) => a + (f.size || 0), 0);
-  for (const f of files)
-    catCounts[f.category] = (catCounts[f.category] || 0) + 1;
-
-  document.getElementById("analyse-stats").innerHTML = `
-    <span class="analyse-badge">📁 ${files.length} fichier(s)</span>
-    <span class="analyse-badge">💾 ${formatSize(totalSize)}</span>
-    ${Object.entries(catCounts)
-      .map(
-        ([c, n]) =>
-          `<span class="analyse-badge">${getIcon(c)} ${c} (${n})</span>`,
-      )
-      .join("")}
-  `;
-
-  // Construire l'arborescence catégorie → extension → fichiers
-  const tree = {}; // { category: { ext: [file, ...] } }
-  for (const f of files) {
-    if (!tree[f.category]) tree[f.category] = {};
-    const ext = f.ext || "sans_extension";
-    if (!tree[f.category][ext]) tree[f.category][ext] = [];
-    tree[f.category][ext].push(f);
-  }
-
-  const listEl = document.getElementById("file-list");
-  let html = "";
-
-  for (const [cat, extMap] of Object.entries(tree)) {
-    const catData = CATEGORIES[cat] || CATEGORIES["Autres"];
-    html += `<div class="tree-cat">
-      <div class="tree-cat-header">
-        <span>${catData.icon}</span>
-        <strong style="color:${catData.color}">${cat}</strong>
-        <span style="font-size:11px;color:#6B7280">${Object.values(extMap).flat().length} fichier(s)</span>
-      </div>`;
-
-    for (const [ext, extFiles] of Object.entries(extMap)) {
-      html += `<div class="tree-ext">
-        <div class="tree-ext-header">
-          <span class="ext-badge">.${ext}</span>
-          <span style="font-size:11px;color:#6B7280">${extFiles.length} fichier(s) → dossier <strong>${cat}/${ext}/</strong></span>
-        </div>
-        <div class="tree-ext-files">`;
-      const visible = extFiles.slice(0, 5);
-      for (const f of visible) {
-        html += `<div class="file-item">
-          <span class="file-item-icon">${catData.icon}</span>
-          <span class="file-item-name">${f.name}</span>
-          <span style="font-size:11px;color:#6B7280;flex-shrink:0">${formatSize(f.size)}</span>
-        </div>`;
-      }
-      if (extFiles.length > 5) {
-        html += `<div class="file-item" style="justify-content:center;color:#6B7280;font-size:11px">… et ${extFiles.length - 5} autre(s)</div>`;
-      }
-      html += `</div></div>`;
-    }
-    html += `</div>`;
-  }
-
-  listEl.innerHTML =
-    html ||
-    '<div style="color:#6B7280;text-align:center;padding:20px">Aucun fichier.</div>';
+function showProgress(label, done, total) {
+  $("progress").hidden = false;
+  $("progress-label").textContent = label;
+  $("progress-bar").value = total ? done / total : 0;
 }
 
-// ── PAGE ORGANISATION ─────────────────────────────────────────
-function renderOrganisationExtMap() {
-  const el = document.getElementById("ext-map");
-  el.innerHTML = Object.entries(CATEGORIES)
-    .filter(([c]) => c !== "Autres")
-    .map(
-      ([cat, data]) => `
-    <div class="ext-row">
-      <div class="ext-row-icon">${data.icon}</div>
-      <div class="ext-row-info">
-        <strong>${cat}</strong>
-        <div class="ext-row-exts">${data.extensions.map((e) => `<span class="ext-badge">.${e}</span>`).join("")}</div>
-      </div>
-    </div>`,
-    )
-    .join("");
+// À appeler en réponse à un clic : le navigateur l'exige pour redemander l'accès
+async function ensureAccess(handle) {
+  const options = { mode: "readwrite" };
+  if (!handle.queryPermission) return true;
+  if ((await handle.queryPermission(options)) === "granted") return true;
+  if ((await handle.requestPermission(options)) === "granted") return true;
+  toast(`Accès refusé au dossier « ${handle.name} ».`);
+  return false;
 }
 
-// ── ORGANISATION RÉELLE ───────────────────────────────────────
-async function startOrganisation() {
-  if (state.isRunning) return;
+function showPage(page) {
+  document.querySelectorAll(".page").forEach((p) => (p.hidden = p.id !== `page-${page}`));
+  document.querySelectorAll(".tab").forEach((t) => {
+    if (t.dataset.page === page) t.setAttribute("aria-current", "page");
+    else t.removeAttribute("aria-current");
+  });
+}
 
-  if (!state.dirHandle || !state.files.length) {
-    if (!checkFSAPI()) return;
-    await pickAndAnalyse();
-    if (!state.files.length) return;
-  }
+// ── ANALYSE ET PLAN ──────────────────────────────────────────
+async function analyse() {
+  showProgress("Lecture du dossier…", 0, 1);
+  await readFolder();
+  await detectDuplicates();
+}
 
-  // Re-scan pour handles à jour
-  state.files = await scanDirectory(state.dirHandle);
-  if (!state.files.length) {
-    showToast("ℹ️ Plus aucun fichier à organiser dans ce dossier.");
-    return;
-  }
+async function readFolder() {
+  state.folders = await Core.listFolders(state.dir, state.settings);
+  // un dossier devenu « déjà rangé » (nouvelle règle) n'est plus parcouru
+  for (const name of state.included)
+    if (!state.folders.some((f) => f.name === name && !f.sorted)) state.included.delete(name);
+  state.files = await Core.scan(state.dir, state.settings.ignoreHidden, state.included);
+}
 
-  const simulation =
-    document.getElementById("opt-simulation")?.checked ?? false;
-  const useDateSub = document.getElementById("opt-date-sub")?.checked ?? false;
-  const renameRule = document.getElementById("rule-rename")?.checked ?? true;
-
-  state.isRunning = true;
-  navigateTo("dashboard");
-
-  const files = [...state.files];
-  const total = files.length;
-
-  resetSteps();
-  setStepActive(1);
-  setProgress(0);
-  setProgressLabel("Analyse des fichiers...");
-  await sleep(500);
-
-  setStepCompleted(1);
-  updateLine(1, true);
-  setStepActive(2);
-  setProgressLabel("Classification en cours...");
-  await sleep(500);
-
-  setStepCompleted(2);
-  updateLine(2, true);
-  setStepActive(3);
-
-  let processed = 0;
-  let movedCount = 0;
-  let totalMoved = 0;
-  const moved = {};
-  const errors = [];
-
-  for (const f of files) {
-    setProgressLabel("Déplacement des fichiers en cours...");
-    document.getElementById("current-file").textContent = f.name;
-    document.getElementById("files-remaining").textContent = (
-      total -
-      processed -
-      1
-    ).toLocaleString("fr-FR");
-
-    if (!simulation) {
-      try {
-        // 1. Dossier catégorie → sous-dossier par extension
-        const catDir = await state.dirHandle.getDirectoryHandle(f.category, {
-          create: true,
-        });
-        const extFolder = f.ext ? f.ext.toLowerCase() : "sans_extension";
-        let destDir = await catDir.getDirectoryHandle(extFolder, {
-          create: true,
-        });
-
-        // 2. Sous-dossier par date (optionnel)
-        if (useDateSub) {
-          const d = new Date(f.lastModified);
-          const year = String(d.getFullYear());
-          const month = d.toLocaleString("fr-FR", { month: "long" });
-          const yearDir = await destDir.getDirectoryHandle(year, {
-            create: true,
-          });
-          destDir = await yearDir.getDirectoryHandle(month, { create: true });
-        }
-
-        // 3. Résoudre les conflits de nom
-        const destName = renameRule
-          ? await resolveConflict(destDir, f.name)
-          : f.name;
-
-        // 4. Copier le fichier
-        const destHandle = await destDir.getFileHandle(destName, {
-          create: true,
-        });
-        const writable = await destHandle.createWritable();
-        await writable.write(await f.file.arrayBuffer());
-        await writable.close();
-
-        // 5. Supprimer l'original
-        await state.dirHandle.removeEntry(f.name);
-
-        totalMoved += f.size || 0;
-        movedCount++;
-        moved[f.category] = (moved[f.category] || 0) + 1;
-      } catch (err) {
-        console.warn(`Erreur sur ${f.name}:`, err);
-        errors.push(f.name);
-      }
-    } else {
-      // Mode simulation : juste compter
-      moved[f.category] = (moved[f.category] || 0) + 1;
-    }
-
-    processed++;
-    setProgress(Math.round((processed / total) * 100));
-    await sleep(0); // yield UI
-  }
-
-  // ── Terminé ──
-  setStepCompleted(3);
-  updateLine(3, true);
-  setStepCompleted(4);
-  setProgress(100);
-  setProgressLabel(
-    simulation ? "Simulation terminée !" : "Organisation terminée !",
+async function detectDuplicates() {
+  state.duplicates = new Map();
+  if (!state.settings.duplicates) return;
+  state.duplicates = await Core.findDuplicates(state.files, (done, total, name) =>
+    showProgress(`Comparaison de ${name}`, done, total),
   );
-  document.getElementById("current-file").textContent = "—";
-  document.getElementById("files-remaining").textContent = "0";
+}
 
-  const uniqueCats = Object.keys(moved).length;
-  state.stats.totalFolders += uniqueCats;
-  state.stats.todayFolders = uniqueCats;
-  state.stats.totalSeconds += Math.max(1, Math.round(total * 0.05));
-  if (!simulation) {
-    state.stats.totalBytes += totalMoved;
-    state.stats.todayBytes = totalMoved;
+function openFolder(getHandle) {
+  return exclusive(async () => {
+    const handle = await getHandle();
+    if (!handle) return;
+    stopWatching();
+    state.dir = state.lastDir = handle;
+    state.unchecked.clear();
+    state.included.clear();
+    $("result").hidden = true;
+    await store.set("lastDir", handle);
+    await analyse();
+  });
+}
+
+const pickFolder = () =>
+  openFolder(() => window.showDirectoryPicker({ mode: "readwrite" }));
+
+const resumeFolder = () =>
+  openFolder(async () => ((await ensureAccess(state.lastDir)) ? state.lastDir : null));
+
+function planItems() {
+  const items = state.files.map((f) => {
+    const original = state.duplicates?.get(f.path);
+    return {
+      path: f.path,
+      dirParts: f.dirParts,
+      name: f.name,
+      size: f.size,
+      lastModified: f.lastModified,
+      original,
+      parts: original ? [Core.DUPLICATES_DIR] : Core.destinationOf(f, state.settings),
+    };
+  });
+  // ce qui est déjà à destination n'a pas à bouger
+  return items.filter((i) => i.parts.join("/") !== i.dirParts.join("/"));
+}
+
+function renderPlan() {
+  const active = !!state.dir;
+  $("welcome").hidden = active;
+  $("plan").hidden = !active;
+  $("btn-resume").hidden = !state.lastDir;
+  if (state.lastDir) $("btn-resume").textContent = `Reprendre « ${state.lastDir.name} »`;
+  if (!active) return;
+
+  const items = planItems();
+  const groups = new Map();
+  for (const item of items) {
+    const path = item.parts.join("/");
+    if (!groups.has(path)) groups.set(path, []);
+    groups.get(path).push(item);
   }
-  updateStatCards();
 
-  const action = {
-    title: `Organisation de "${state.dirHandle.name}"`,
-    count: simulation ? total : movedCount,
-    date: new Date(),
-    simulation,
-    cats: moved,
-    errors: errors.length,
-  };
-  state.history.unshift(action);
-  addActionToSidebar(action);
-  renderHistory();
+  $("plan-title").textContent = state.dir.name;
+  $("plan-summary").textContent = items.length
+    ? `${plural(items.length, "fichier")} à ranger. Décochez ce qui doit rester en place.`
+    : "Aucun fichier à ranger ici. Vous pouvez inclure des sous-dossiers.";
+  renderSubfolders();
 
-  // Reset pour prochain run
-  state.files = [];
-  state.dirHandle = null;
-  state.isRunning = false;
-  document.getElementById("analyse-result").classList.add("hidden");
-  document.getElementById("drop-zone").classList.remove("hidden");
+  const open = new Set(
+    [...document.querySelectorAll("#plan-folders details[open]")].map((d) => d.dataset.path),
+  );
+  $("plan-folders").innerHTML = [...groups]
+    .sort(([a], [b]) => a.localeCompare(b, "fr"))
+    .map(([path, files]) => {
+      const checked = files.filter((f) => !state.unchecked.has(f.path)).length;
+      const size = files.reduce((n, f) => n + f.size, 0);
+      return `<div class="folder">
+        <label class="folder-tab">
+          <input type="checkbox" data-folder="${escapeHTML(path)}" ${checked ? "checked" : ""}
+            data-mixed="${checked > 0 && checked < files.length}" />
+          ${escapeHTML(path)}/
+        </label>
+        <div class="folder-body">
+          <details data-path="${escapeHTML(path)}" ${files.length <= 6 || open.has(path) ? "open" : ""}>
+            <summary>${plural(files.length, "fichier")}, ${formatSize(size)}</summary>
+            <ul class="files">${files
+              .map(
+                (f) => `<li><label>
+                  <input type="checkbox" data-file="${escapeHTML(f.path)}" ${state.unchecked.has(f.path) ? "" : "checked"} />
+                  <span class="file-name">${escapeHTML(f.path)}${f.original ? `<small>Copie identique de ${escapeHTML(f.original)}</small>` : ""}</span>
+                  <span class="file-size">${formatSize(f.size)}</span>
+                </label></li>`,
+              )
+              .join("")}</ul>
+          </details>
+        </div>
+      </div>`;
+    })
+    .join("");
+  document
+    .querySelectorAll('[data-mixed="true"]')
+    .forEach((box) => (box.indeterminate = true));
 
-  let msg = simulation
-    ? `👁️ Simulation : ${total} fichier(s) réparti(s) en ${uniqueCats} catégorie(s).`
-    : `✅ ${movedCount} fichier(s) déplacé(s) dans ${uniqueCats} dossier(s) !`;
-  if (errors.length) msg += ` ⚠️ ${errors.length} erreur(s).`;
-  showToast(msg, 5000);
-  playDoneSound();
+  const selected = items.filter((i) => !state.unchecked.has(i.path)).length;
+  $("plan-count").textContent = `${plural(selected, "fichier")} sur ${items.length} à déplacer`;
+  $("btn-run").disabled = !selected || state.busy;
 }
 
-// ── RÉSOLUTION CONFLITS ───────────────────────────────────────
-async function resolveConflict(dirHandle, fileName) {
-  let name = fileName;
-  const dotIdx = fileName.lastIndexOf(".");
-  const base = dotIdx > 0 ? fileName.slice(0, dotIdx) : fileName;
-  const ext = dotIdx > 0 ? fileName.slice(dotIdx) : "";
-  let counter = 1;
-
-  while (true) {
-    try {
-      await dirHandle.getFileHandle(name);
-      name = `${base} (${counter})${ext}`;
-      counter++;
-    } catch {
-      break;
-    }
-  }
-  return name;
-}
-
-// ── STEPS UI ─────────────────────────────────────────────────
-const CHECK_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`;
-
-function resetSteps() {
-  for (let i = 1; i <= 4; i++) {
-    const el = document.getElementById(`step-${i}`);
-    if (!el) continue;
-    el.classList.remove("active", "completed");
-    el.querySelector(".step-circle").innerHTML = `<span>${i}</span>`;
-  }
-  for (let i = 1; i <= 3; i++) updateLine(i, false);
-}
-
-function setStepActive(n) {
-  const el = document.getElementById(`step-${n}`);
-  if (el) el.classList.add("active");
-}
-
-function setStepCompleted(n) {
-  const el = document.getElementById(`step-${n}`);
-  if (!el) return;
-  el.classList.remove("active");
-  el.classList.add("completed");
-  el.querySelector(".step-circle").innerHTML = CHECK_SVG;
-}
-
-function updateLine(n, done) {
-  const el = document.getElementById(`line-${n}`);
-  if (el) el.classList.toggle("done", done);
-}
-
-function setProgress(pct) {
-  document.getElementById("progress-bar").style.width = pct + "%";
-  document.getElementById("progress-pct").textContent = pct + "%";
-}
-
-function setProgressLabel(text) {
-  document.getElementById("progress-label").textContent = text;
-}
-
-// ── ACTIONS SIDEBAR ───────────────────────────────────────────
-function addActionToSidebar(action) {
-  const list = document.getElementById("actions-list");
-  const empty = list.querySelector(".action-empty");
-  if (empty) empty.remove();
-  while (list.children.length >= 3) list.lastChild.remove();
-
-  const icons = {
-    Documents: "📄",
-    Images: "🖼️",
-    Vidéos: "🎬",
-    Musique: "🎵",
-    Autres: "📦",
-    Archives: "🗜️",
-    Exécutables: "⚙️",
-    Code: "💻",
-  };
-  const topCat = Object.entries(action.cats).sort((a, b) => b[1] - a[1])[0];
-  const icon = topCat ? icons[topCat[0]] : "📂";
-
-  const li = document.createElement("li");
-  li.className = "action-item";
-  li.innerHTML = `
-    <span class="action-icon">${icon}</span>
-    <div class="action-info">
-      <span class="action-title">${action.title}${action.simulation ? " (simulation)" : ""}</span>
-      <span class="action-sub">${action.count} fichier(s) ${action.simulation ? "analysé(s)" : "déplacé(s)"}${action.errors ? ` · ${action.errors} erreur(s)` : ""}</span>
-    </div>
-    <span class="action-time">${formatDate(action.date)}</span>`;
-  list.prepend(li);
-}
-
-// ── HISTORIQUE ────────────────────────────────────────────────
-function renderHistory() {
-  const tbody = document.getElementById("history-table-body");
-  if (!state.history.length) {
-    tbody.innerHTML =
-      '<tr><td colspan="4" class="empty-row">Aucun historique disponible.</td></tr>';
-    return;
-  }
-  tbody.innerHTML = state.history
+function renderSubfolders() {
+  const open = state.folders.filter((f) => !f.sorted);
+  const sorted = state.folders.filter((f) => f.sorted);
+  $("subfolders").hidden = !state.folders.length;
+  $("subfolders-list").innerHTML = open
     .map(
-      (h) => `
-    <tr>
-      <td>${h.title}${h.errors ? ` <span style="color:#EF4444;font-size:11px">(${h.errors} erreur(s))</span>` : ""}</td>
-      <td>${h.count.toLocaleString("fr-FR")} fichier(s)</td>
-      <td>${new Date(h.date).toLocaleString("fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-      <td><span class="${h.simulation ? "badge-sim" : "badge-ok"}">${h.simulation ? "Simulation" : "Réel"}</span></td>
-    </tr>`,
+      (f) => `<label><input type="checkbox" data-include="${escapeHTML(f.name)}" ${state.included.has(f.name) ? "checked" : ""} />
+        ${escapeHTML(f.name)}</label>`,
     )
     .join("");
+  $("subfolders-help").textContent = [
+    open.length && "Cochez ceux dont les fichiers doivent aussi être rangés.",
+    sorted.length && `Déjà rangés, non parcourus : ${sorted.map((f) => f.name).join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
-document.getElementById("btn-clear-history")?.addEventListener("click", () => {
-  if (!state.history.length) {
-    showToast("Aucun historique à effacer.");
-    return;
-  }
-  state.history = [];
-  renderHistory();
-  document.getElementById("actions-list").innerHTML =
-    '<li class="action-empty">Aucune action pour l\'instant.</li>';
-  showToast("🗑️ Historique effacé.");
-});
-
-// ── PARAMÈTRES: CATÉGORIES ────────────────────────────────────
-function renderSettingsCategories() {
-  const el = document.getElementById("settings-categories");
-  el.innerHTML = Object.entries(CATEGORIES)
-    .map(
-      ([cat, data]) => `
-    <div class="settings-cat-item">
-      <span class="cat-icon">${data.icon}</span>
-      <div style="flex:1">
-        <div class="cat-name">${cat}</div>
-        <div class="cat-ext">${data.extensions
-          .slice(0, 8)
-          .map((e) => `.${e}`)
-          .join(", ")}${data.extensions.length > 8 ? ", ..." : ""}</div>
-      </div>
-    </div>`,
-    )
-    .join("");
+async function onIncludeChange(event) {
+  const name = event.target.dataset.include;
+  if (event.target.checked) state.included.add(name);
+  else state.included.delete(name);
+  await exclusive(async () => {
+    await analyse();
+    // les fichiers déjà présents dans ce dossier ne sont pas des nouveautés
+    if (state.watcher) state.watcher = restartWatch();
+  });
+  [...document.querySelectorAll("[data-include]")]
+    .find((el) => el.dataset.include === name)
+    ?.focus();
 }
 
-// ── SON ────────────────────────────────────────────────────────
-function playDoneSound() {
-  if (!document.getElementById("opt-sound")?.checked) return;
+// ── SURVEILLANCE ─────────────────────────────────────────────
+// Signale les nouveaux fichiers. Ne déplace jamais rien.
+function renderWatch(message = "") {
+  $("btn-watch").textContent = state.watcher ? "Arrêter la surveillance" : "Surveiller ce dossier";
+  $("btn-watch").setAttribute("aria-pressed", String(!!state.watcher));
+  $("watch-status").textContent =
+    message || (state.watcher ? "Surveillance active tant que cet onglet reste ouvert." : "");
+}
+
+function stopWatching(message) {
+  clearTimeout(state.watchTimer);
+  state.watcher = null;
+  document.title = "Organisateur automatique de fichiers";
+  renderWatch(message);
+}
+
+function restartWatch() {
+  clearTimeout(state.watchTimer);
+  const watcher = Core.createWatcher(state.files);
+  scheduleWatch(watcher);
+  return watcher;
+}
+
+function toggleWatching() {
+  if (state.watcher) return stopWatching();
+  state.watcher = restartWatch();
+  renderWatch();
+}
+
+function scheduleWatch(watcher) {
+  state.watchTimer = setTimeout(() => watchTick(watcher), WATCH_DELAY);
+}
+
+// Lecture discrète : pas de verrou ni de redessin tant que rien n'est nouveau
+async function watchTick(watcher) {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const notes = [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
+    if (!state.busy) {
+      const files = await Core.scan(state.dir, state.settings.ignoreHidden, state.included);
+      if (state.watcher !== watcher) return;
+      const ready = state.busy ? [] : Core.watchStep(watcher, files);
+      if (ready.length) {
+        // les fichiers encore en cours d'écriture restent hors du plan
+        state.files = files.filter((f) => watcher.known.has(f.path));
+        if (state.settings.duplicates)
+          state.duplicates = await Core.findDuplicates(state.files);
+        renderPlan();
+        const found = ready.length > 1 ? `${ready.length} nouveaux fichiers` : "1 nouveau fichier";
+        renderWatch(`${found} dans le plan. Rien n'est déplacé sans votre accord.`);
+        document.title = `(${found}) Organisateur`;
+        toast(`${found} à ranger.`);
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    if (state.watcher === watcher)
+      return stopWatching("Surveillance arrêtée : le dossier n'est plus accessible.");
+  }
+  if (state.watcher === watcher) scheduleWatch(watcher);
+}
+
+// ── GLISSER-DÉPOSER ──────────────────────────────────────────
+const carriesFiles = (e) => e.dataTransfer?.types.includes("Files");
+
+function onDrop(event) {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  const item = [...event.dataTransfer.items].find((i) => i.kind === "file");
+  if (!item?.getAsFileSystemHandle)
+    return toast("Ce navigateur ne permet pas de déposer un dossier. Utilisez le bouton.");
+  // à demander avant tout « await » : les éléments déposés ne survivent pas à l'événement
+  const dropped = item.getAsFileSystemHandle();
+  showPage("ranger");
+  openFolder(async () => {
+    const handle = await dropped;
+    if (handle?.kind === "directory") return handle;
+    toast("Déposez un dossier, pas un fichier.");
+    return null;
+  });
+}
+
+function onPlanChange(event) {
+  const box = event.target;
+  const set = (path, on) =>
+    on ? state.unchecked.delete(path) : state.unchecked.add(path);
+  const { file, folder } = box.dataset;
+  if (file !== undefined) set(file, box.checked);
+  else if (folder !== undefined)
+    planItems()
+      .filter((i) => i.parts.join("/") === folder)
+      .forEach((i) => set(i.path, box.checked));
+  renderPlan();
+  // le rendu recrée les cases : on rend le focus à la même
+  const key = file !== undefined ? "file" : "folder";
+  [...document.querySelectorAll(`[data-${key}]`)]
+    .find((el) => el.dataset[key] === box.dataset[key])
+    ?.focus();
+}
+
+// ── RANGER ET ANNULER ────────────────────────────────────────
+const saveHistory = () => store.set("history", state.history);
+
+function run() {
+  // Le plan est figé au clic : c'est exactement ce que l'utilisateur a validé
+  const plan = planItems().filter((i) => !state.unchecked.has(i.path));
+  return exclusive(async () => {
+    if (!plan.length || !(await ensureAccess(state.dir))) return;
+    const journal = {
+      id: Date.now(),
+      dir: state.dir,
+      folder: state.dir.name,
+      moves: [],
+      createdDirs: [],
+      skipped: [],
+      errors: [],
+    };
+    state.history = [journal, ...state.history].slice(0, MAX_HISTORY);
+    await saveHistory();
+
+    // Réécrire l'historique à chaque fichier serait lent : au plus deux fois par seconde
+    let savedAt = 0;
+    await Core.organise(state.dir, plan, state.settings.rename, journal, async (done, total, name, entry) => {
+      showProgress(`Déplacement de ${name}`, done, total);
+      if (entry && Date.now() - savedAt > 500) {
+        savedAt = Date.now();
+        await saveHistory();
+      }
+    });
+    await saveHistory();
+
+    state.lastRun = journal;
+    showResult(filed(journal.moves.length), [
+      ...journal.skipped.map((s) => `${s.name} : laissé en place, ${s.why}`),
+      ...journal.errors.map((e) => `${e.name} : échec, ${e.why}`),
+    ]);
+    playDoneSound();
+    state.unchecked.clear();
+    await analyse();
+    if (state.watcher) {
+      document.title = "Organisateur automatique de fichiers";
+      renderWatch();
+    }
+  });
+}
+
+function showResult(title, details) {
+  $("result").hidden = false;
+  $("result-title").textContent = title;
+  $("result-details").innerHTML = details.map((d) => `<li>${escapeHTML(d)}</li>`).join("");
+  $("btn-undo-last").hidden = !state.lastRun?.moves.some((m) => !m.undone);
+}
+
+function undo(journal) {
+  return exclusive(async () => {
+    if (!(await ensureAccess(journal.dir))) return;
+    stopWatching();
+    const problems = await Core.undo(journal.dir, journal, (done, total, name) =>
+      showProgress(`Retour de ${name}`, done, total),
+    );
+    await saveHistory();
+    const back = journal.moves.filter((m) => m.undone).length;
+    state.lastRun = journal;
+    if (!(await state.dir?.isSameEntry?.(journal.dir))) state.included.clear();
+    state.dir = state.lastDir = journal.dir;
+    showPage("ranger");
+    showResult(
+      problems.length
+        ? `Annulation partielle : ${plural(back, "fichier")} remis en place`
+        : `Rangement annulé : ${plural(back, "fichier")} remis en place`,
+      problems.map((p) => `${p.name} : ${p.why}`),
+    );
+    // Tout ce qui vient d'être remis reste décoché, pour éviter un nouveau rangement par mégarde
+    state.unchecked = new Set(
+      journal.moves.map((m) => [...(m.fromParts ?? []), m.from].join("/")),
+    );
+    await analyse();
+  });
+}
+
+// ── HISTORIQUE ───────────────────────────────────────────────
+function renderHistory() {
+  const entries = state.history.filter(
+    (j) => j.moves.length || j.errors.length || j.skipped.length,
+  );
+  const moves = entries.flatMap((j) => j.moves.filter((m) => !m.undone));
+  $("history-summary").textContent = !entries.length
+    ? "Aucun rangement pour l'instant. Vos rangements apparaîtront ici, avec un bouton pour les annuler."
+    : `${filed(moves.length)}, ${formatSize(moves.reduce((n, m) => n + m.size, 0))} au total.` +
+      (store.persistent ? "" : " Ce navigateur ne permet pas de conserver l'historique après fermeture.");
+  $("history").innerHTML = entries
+    .map((j) => {
+      const left = j.moves.filter((m) => !m.undone).length;
+      const status = !j.moves.length
+        ? "aucun fichier déplacé"
+        : !left
+          ? "annulé"
+          : filed(left);
+      const extra = [
+        j.skipped.length && `${j.skipped.length} laissé(s) en place`,
+        j.errors.length && plural(j.errors.length, "échec"),
+      ].filter(Boolean);
+      return `<li>
+        <div><b>${escapeHTML(j.folder)}</b>
+          <small>${new Date(j.id).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}, ${[status, ...extra].join(", ")}</small>
+        </div>
+        ${left ? `<button type="button" class="btn" data-undo="${j.id}" ${state.busy ? "disabled" : ""}>Annuler</button>` : ""}
+      </li>`;
+    })
+    .join("");
+  $("btn-clear").hidden = !entries.length;
+}
+
+// Deux clics : effacer l'historique retire aussi la possibilité d'annuler
+let clearArmed;
+async function clearHistory() {
+  const button = $("btn-clear");
+  const disarm = () => {
+    clearTimeout(clearArmed);
+    clearArmed = null;
+    button.textContent = "Effacer l'historique";
+  };
+  if (!clearArmed) {
+    button.textContent = "Confirmer : les annulations seront perdues";
+    clearArmed = setTimeout(disarm, 5000);
+    return;
+  }
+  disarm();
+  state.history = [];
+  state.lastRun = null;
+  $("result").hidden = true;
+  await saveHistory();
+  renderHistory();
+  toast("Historique effacé.");
+}
+
+// ── RÈGLES ───────────────────────────────────────────────────
+function renderSettings() {
+  const { settings } = state;
+  document
+    .querySelectorAll("[data-setting]")
+    .forEach((box) => (box.checked = settings[box.dataset.setting]));
+
+  $("rules").innerHTML = settings.rules
+    .map((r, i) => {
+      const when = [
+        r.contains && `le nom contient « ${r.contains} »`,
+        r.ext && `extension ${r.ext}`,
+        r.minMo && `au moins ${r.minMo} Mo`,
+      ].filter(Boolean);
+      return `<li>Si ${escapeHTML(when.join(" et "))}, ranger dans <b>${escapeHTML(r.folder)}</b>
+        <button type="button" class="btn" data-remove="${i}">Supprimer</button></li>`;
+    })
+    .join("");
+
+  $("categories").innerHTML = Object.entries(settings.categories)
+    .map(
+      ([name, list]) => `<label>${escapeHTML(name)}
+        <textarea data-category="${escapeHTML(name)}">${escapeHTML(list)}</textarea></label>`,
+    )
+    .join("");
+}
+
+async function settingsChanged(rescan) {
+  await store.set("settings", state.settings);
+  if (!state.dir) return;
+  await exclusive(async () => {
+    if (rescan) await analyse();
+  });
+}
+
+function addRule(event) {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.target));
+  const rule = {
+    contains: data.contains.trim(),
+    ext: Core.parseExtensions(data.ext).join(", "),
+    minMo: Number(data.minMo) > 0 ? Number(data.minMo) : "",
+    folder: data.folder.trim(),
+  };
+  const error = !(rule.contains || rule.ext || rule.minMo)
+    ? "Indiquez au moins un critère : nom, extension ou taille."
+    : !Core.folderParts(rule.folder, Date.now())
+      ? 'Indiquez un dossier valide, sans < > : " | ? * ni « .. ».'
+      : "";
+  $("rule-error").textContent = error;
+  if (error) return;
+  state.settings.rules.push(rule);
+  event.target.reset();
+  renderSettings();
+  settingsChanged(false);
+}
+
+function playDoneSound() {
+  if (!state.settings.sound) return;
+  try {
+    const ctx = new AudioContext();
+    [523.25, 659.25, 783.99].forEach((frequency, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.frequency.value = freq;
-      osc.type = "sine";
+      osc.frequency.value = frequency;
       const t = ctx.currentTime + i * 0.18;
       gain.gain.setValueAtTime(0.15, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.start(t);
       osc.stop(t + 0.35);
     });
-  } catch (_) {}
+  } catch {
+    /* pas de son disponible */
+  }
 }
 
-// ── INIT ────────────────────────────────────────────────────────
-function init() {
-  initNavigation();
-  renderSettingsCategories();
-  renderOrganisationExtMap();
-  renderHistory();
-  updateStatCards();
+// ── INIT ─────────────────────────────────────────────────────
+async function init() {
+  const saved = await store.get("settings");
+  state.settings = { ...Core.defaultSettings(), ...saved };
+  state.history = (await store.get("history")) || [];
+  state.lastDir = (await store.get("lastDir")) || null;
 
   document
-    .getElementById("btn-analyse")
-    .addEventListener("click", pickAndAnalyse);
-  document
-    .getElementById("btn-select-folder")
-    .addEventListener("click", pickAndAnalyse);
-
-  const dz = document.getElementById("drop-zone");
-  dz.addEventListener("click", (e) => {
-    if (e.target.tagName !== "BUTTON") pickAndAnalyse();
+    .querySelectorAll(".tab")
+    .forEach((tab) => tab.addEventListener("click", () => showPage(tab.dataset.page)));
+  $("btn-pick").addEventListener("click", pickFolder);
+  $("btn-other").addEventListener("click", pickFolder);
+  $("btn-resume").addEventListener("click", resumeFolder);
+  $("btn-run").addEventListener("click", run);
+  $("btn-undo-last").addEventListener("click", () => undo(state.lastRun));
+  $("btn-clear").addEventListener("click", clearHistory);
+  $("btn-watch").addEventListener("click", toggleWatching);
+  $("subfolders-list").addEventListener("change", onIncludeChange);
+  window.addEventListener("dragover", (e) => {
+    if (carriesFiles(e)) e.preventDefault();
   });
-  dz.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    dz.style.background = "#DBEAFE";
-  });
-  dz.addEventListener("dragleave", () => {
-    dz.style.background = "";
-  });
-  dz.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dz.style.background = "";
-    showToast(
-      "⚠️ Glisser-déposer non supporté pour l'accès en écriture. Utilisez le bouton.",
-    );
+  window.addEventListener("drop", onDrop);
+  $("plan-folders").addEventListener("change", onPlanChange);
+  $("history").addEventListener("click", (e) => {
+    const journal = state.history.find((j) => String(j.id) === e.target.dataset.undo);
+    if (journal) undo(journal);
   });
 
-  document.getElementById("btn-lancer").addEventListener("click", () => {
-    if (!state.isRunning) startOrganisation();
+  document.querySelectorAll("[data-setting]").forEach((box) =>
+    box.addEventListener("change", () => {
+      const key = box.dataset.setting;
+      state.settings[key] = box.checked;
+      settingsChanged(key === "duplicates" || key === "ignoreHidden");
+    }),
+  );
+  $("rule-form").addEventListener("submit", addRule);
+  $("rules").addEventListener("click", (e) => {
+    if (e.target.dataset.remove === undefined) return;
+    state.settings.rules.splice(Number(e.target.dataset.remove), 1);
+    renderSettings();
+    settingsChanged(false);
   });
-
-  document.getElementById("btn-org-start").addEventListener("click", () => {
-    document.getElementById("btn-lancer").click();
+  $("categories").addEventListener("change", (e) => {
+    state.settings.categories[e.target.dataset.category] = e.target.value;
+    settingsChanged(false);
   });
-
-  document.getElementById("btn-gerer-regles")?.addEventListener("click", () => {
-    navigateTo("parametres");
+  $("btn-reset-categories").addEventListener("click", () => {
+    state.settings.categories = { ...Core.DEFAULT_CATEGORIES };
+    renderSettings();
+    settingsChanged(false);
   });
 
   if (!window.showDirectoryPicker) {
-    setTimeout(
-      () =>
-        showToast(
-          "⚠️ Utilisez Chrome ou Edge pour l'organisation réelle des fichiers.",
-          6000,
-        ),
-      1000,
-    );
+    $("unsupported").hidden = false;
+    $("btn-pick").disabled = true;
   }
+
+  renderSettings();
+  renderWatch();
+  renderPlan();
+  renderHistory();
 }
 
 document.addEventListener("DOMContentLoaded", init);
