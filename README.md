@@ -1,6 +1,6 @@
 # 📂 Organisateur automatique de fichiers
 
-> Projet 16 / 30 — **30 jours, 30 projets** — version 2.1.0
+> Projet 16 / 30 — **30 jours, 30 projets** — version 2.2.0
 
 Application web qui range les fichiers d'un dossier local, directement depuis le navigateur. Vous voyez le plan avant tout déplacement, et chaque rangement peut être annulé.
 
@@ -16,6 +16,7 @@ Application web qui range les fichiers d'un dossier local, directement depuis le
 - **Glisser-déposer** d'un dossier sur la page
 - **Surveillance** : les nouveaux fichiers sont ajoutés au plan et signalés, sans être déplacés
 - **Mois triables** : `{mois}` et le tri par date donnent `06-juin`
+- **Thème clair ou sombre** selon le réglage du système
 - **Aucun écrasement** : en cas de nom déjà pris, le fichier est renommé (`fichier (1).pdf`) ou laissé en place
 
 ## Utilisation

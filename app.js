@@ -187,7 +187,7 @@ function renderPlan() {
     .map(([path, files]) => {
       const checked = files.filter((f) => !state.unchecked.has(f.path)).length;
       const size = files.reduce((n, f) => n + f.size, 0);
-      return `<div class="folder">
+      return `<div class="folder" data-cat="${escapeHTML(path.split("/")[0])}">
         <label class="folder-tab">
           <input type="checkbox" data-folder="${escapeHTML(path)}" ${checked ? "checked" : ""}
             data-mixed="${checked > 0 && checked < files.length}" />
